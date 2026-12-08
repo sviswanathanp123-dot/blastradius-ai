@@ -1,0 +1,29 @@
+modules:
+  jira:issuePanel:
+    - key: blastradius-00-hello-world-panel
+      resource: main
+      resolver:
+        function: resolver
+      viewportSize: medium
+      title: blastradius_00
+      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: static/hello-world/build
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - search:confluence
+    - read:confluence-content.summary
+    - read:confluence-content.all
+    - read:confluence-space.summary
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/c6a6fb83-03bd-4b7a-a32b-0b1b8deef278
