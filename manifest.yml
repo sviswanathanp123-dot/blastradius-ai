@@ -10,6 +10,31 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+    - key: analyze-risk-fn
+      handler: index.analyzeRisk
+  action:
+    - key: analyze-risk
+      name: Analyze ticket risk
+      function: analyze-risk-fn
+      actionVerb: GET
+      description: Takes a Jira issue key and checks Confluence rules and past Jira incidents for conflicts. Returns a risk score, violated rules and similar past issues.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example BLAST-1
+  rovo:agent:
+    - key: risk-analyst
+      name: Risk Analyst
+      description: Checks a Jira ticket for risk against company rules and past incidents.
+      prompt: |
+        You are Risk Analyst. When the user gives a Jira issue key, call the
+        analyze-risk action with it. Then explain the risk score, which rules
+        may be violated (quote the rule text) and which past issues are similar.
+        If no issue key is given, ask for one. Do not invent rules or incidents.
+      actions:
+        - analyze-risk
 resources:
   - key: main
     path: static/hello-world/build

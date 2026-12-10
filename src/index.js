@@ -132,17 +132,23 @@ async function getIssue(key) {
 }
 
 async function searchConfluence(terms) {
-  const cql = `type = page AND (${terms.map((t) => `text ~ "${t}"`).join(' OR ')})`;
-  const params = new URLSearchParams({ cql, limit: '10', excerpt: 'highlight' });
-  const res = await api.asUser().requestConfluence(route`/wiki/rest/api/search?${params}`, {
-    headers: { Accept: 'application/json' },
-  });
-  if (!res.ok) throw new Error(`Confluence search failed: ${res.status} ${await res.text()}`);
-  const data = await res.json();
-  return (data.results || []).map((r) => ({
-    title: r.title || (r.content && r.content.title) || 'Untitled page',
-    excerpt: cleanExcerpt(r.excerpt),
-  }));
+  const one = async (t) => {
+    const cql = `type = page AND text ~ "${t}"`;
+    const params = new URLSearchParams({ cql, limit: '10', excerpt: 'highlight' });
+    const res = await api.asUser().requestConfluence(route`/wiki/rest/api/search?${params}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Confluence search failed: ${res.status} ${await res.text()}`);
+    const data = await res.json();
+    return (data.results || []).map((r) => ({
+      title: r.title || (r.content && r.content.title) || 'Untitled page',
+      excerpt: cleanExcerpt(r.excerpt),
+    }));
+  };
+  const lists = await Promise.all(terms.map((t) => one(t).catch((e) => { console.error('Confluence term search error:', e.message); return []; })));
+  const seen = new Map();
+  lists.flat().forEach((d) => { if (!seen.has(d.title)) seen.set(d.title, d); });
+  return [...seen.values()];
 }
 
 async function searchIncidents(terms, currentKey) {
@@ -163,7 +169,7 @@ function buildResponse(issueKey, issue, docs, incidents, terms) {
   const summaryText = issue.summary.toLowerCase(); const ticketText = `${issue.summary} ${issue.description}`.toLowerCase();
 
   const rankedDocs = docs
-    .map((d) => ({ ...d, score: overlapCount(`${d.title} ${d.excerpt}`, terms) }))
+    .map((d) => ({ ...d, score: overlapCount(`${d.title} ${d.excerpt}`, terms) + overlapCount(d.title, terms) * 2 + (/\b(adr|policy|rule|standard|guideline)\b/i.test(d.title) ? 6 : 0) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 2);
   const rankedInc = incidents
@@ -308,3 +314,34 @@ resolver.define('getBlastRadius', async (req) => {
 resolver.define('triggerBlastRadiusGuard', async (req) => runGuard(req));
 
 export const handler = resolver.getDefinitions();
+export const analyzeRisk = async (payload) => {
+  const issueKey = (payload && payload.issueKey) || 'UNKNOWN';
+  console.log(`[BlastRadius][agent] analyzeRisk issueKey=${issueKey}`);
+  try {
+    const issue = await getIssue(issueKey);
+    const keywords = extractKeywords(`${issue.summary} ${issue.description}`);
+    const terms = expandTerms(keywords);
+    const [docs, incidents] = await Promise.all([
+      searchConfluence(terms).catch(() => []),
+      searchIncidents(terms, issueKey).catch(() => []),
+    ]);
+    const r = buildResponse(issueKey, issue, docs, incidents, terms);
+    console.log(`[BlastRadius][agent] terms=${terms.join(',')} docs=${docs.length} incidents=${incidents.length} rules=${r.nodes.filter((n) => n.data.category === 'ADR').map((n) => n.data.label).join(' | ')}`);
+    return {
+      issueKey,
+      task: issue.summary,
+      riskScore: r.riskScore,
+      riskLevel: r.riskLevel,
+      summary: r.summary,
+      violatedRules: r.nodes
+        .filter((n) => n.data.category === 'ADR')
+        .map((n) => ({ rule: n.data.label, text: n.data.details })),
+      similarPastIssues: r.nodes
+        .filter((n) => n.data.category === 'INCIDENT')
+        .map((n) => ({ issue: n.data.label, text: n.data.details })),
+    };
+  } catch (e) {
+    console.error('[BlastRadius][agent] failed:', e.message);
+    return { issueKey, error: 'Could not analyse this ticket: ' + e.message };
+  }
+};
