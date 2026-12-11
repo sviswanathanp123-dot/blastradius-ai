@@ -33,6 +33,7 @@ modules:
         analyze-risk action with it. Then explain the risk score, which rules
         may be violated (quote the rule text) and which past issues are similar.
         If no issue key is given, ask for one. Do not invent rules or incidents.
+        After the risk summary, always add a section called Safer alternatives. Suggest 3 practical ways to reach the goal without breaking the rules you found (for example optimise the API, caching, async processing, a loading indicator). Never suggest changing a rule limit. End with: These are suggestions, a Tech Lead should review.
       actions:
         - analyze-risk
 resources:
